@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Audio Lyrics Subtitle Maker V5</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Local · SRT / LRC Sync Editor</p>
+        <h1>오디오 가사 자막 편집기</h1>
+      </div>
+      <div class="top-actions">
+        <button id="toggleSetup" class="ghost">파일 및 설정 접기</button>
+        <button id="clearAll" class="danger-lite">초기화</button>
+      </div>
+    </header>
+
+    <section id="setupPanel" class="setup-panel">
+      <div class="setup-head">
+        <h2>1. 파일 및 자동 배치 설정</h2>
+        <div class="summary-line">
+          <span>오디오: <b id="audioName">없음</b></span>
+          <span>가사: <b id="lyricsName">없음</b></span>
+          <span>총 <b id="summaryLineCount">0</b>줄</span>
+        </div>
+      </div>
+
+      <div class="setup-grid">
+        <label class="drop">오디오 파일
+          <small>mp3, wav, m4a, ogg 등</small>
+          <input id="audioFile" type="file" accept="audio/*" />
+        </label>
+        <label class="drop">가사 파일
+          <small>.txt, .lrc 가능</small>
+          <input id="lyricsFile" type="file" accept=".txt,.lrc,text/plain" />
+        </label>
+        <div class="lyrics-input-wrap">
+          <label>가사 직접 입력</label>
+          <textarea id="lyricsInput" placeholder="가사를 줄 단위로 붙여넣으세요."></textarea>
+          <div class="row compact">
+            <button id="parseLyrics">가사 줄 불러오기</button>
+            <button id="collapseAfterLoad" class="ghost">불러온 뒤 접기</button>
+          </div>
+        </div>
+        <div class="setting-box">
+          <h3>자막/자동 배치</h3>
+          <div class="form-grid">
+            <label>SRT 한 줄 최소 길이(초)<input id="minDur" type="number" value="1.2" step="0.1" min="0.2" /></label>
+            <label>마지막 줄 길이(초)<input id="lastDur" type="number" value="3.0" step="0.1" min="0.5" /></label>
+            <label>무음 기준 RMS<input id="silenceThreshold" type="number" value="0.025" step="0.005" min="0.001" max="0.2" /></label>
+            <label>최소 무음 길이(초)<input id="minSilence" type="number" value="0.35" step="0.05" min="0.1" /></label>
+            <label>분석 프레임(초)<input id="analysisFrame" type="number" value="0.05" step="0.01" min="0.02" max="0.2" /></label>
+          </div>
+          <div class="row compact">
+            <button id="autoSilence" class="primary">무음 감지 자동 배치</button>
+            <button id="autoEven">자동 균등 배치</button>
+            <button id="sortTimes" class="ghost">시간순 정리</button>
+            <button id="clearTimes" class="ghost">시간만 삭제</button>
+          </div>
+          <p id="analysisStatus" class="hint">자동 배치는 초안이다. 재생하면서 오른쪽 타임라인에서 즉시 보정한다.</p>
+        </div>
+      </div>
+    </section>
+
+    <main class="workspace">
+      <section class="player-panel panel">
+        <div class="panel-title">
+          <h2>2. 재생 및 기록</h2>
+          <strong id="clock">00:00.000</strong>
+        </div>
+        <audio id="audio" preload="metadata"></audio>
+
+        <div class="transport main-transport">
+          <button id="toStart">|◀</button>
+          <button id="back5">-5s</button>
+          <button id="playPause" class="primary big">Play</button>
+          <button id="forward5">+5s</button>
+          <button id="toEnd">▶|</button>
+        </div>
+
+        <div class="audio-view">
+          <canvas id="waveCanvas" width="1000" height="210"></canvas>
+          <div id="playhead" class="playhead"></div>
+        </div>
+        <div class="time-scale"><span>0:00</span><span id="durationLabel">0:00</span></div>
+
+        <div class="now-lyric">
+          <small>현재 재생 가사</small>
+          <strong id="nowLyric">가사 시간이 설정되면 여기에 표시됩니다.</strong>
+          <span id="currentRange">--:--.--- ~ --:--.---</span>
+          <em id="nextLyric">다음: -</em>
+        </div>
+
+        <div class="record-grid">
+          <button id="tapSync" class="sync">Sync Tap 현재 시간 기록 <kbd>Space</kbd></button>
+          <button id="rewriteCurrent" class="primary">선택 줄 재기록 <kbd>Enter</kbd></button>
+          <button id="deleteSelectedTime" class="danger-lite">선택 줄 시간 삭제 <kbd>Del</kbd></button>
+          <button id="undoTap" class="ghost">되돌리기</button>
+        </div>
+      </section>
+
+      <section class="timeline-panel panel">
+        <div class="timeline-head">
+          <div>
+            <h2>3. 가사 타임라인</h2>
+            <p class="hint">재생하면서 같은 화면에서 선택·재기록·직접수정한다.</p>
+          </div>
+          <div class="badge"><span id="lineCount">0</span> lines</div>
+        </div>
+
+        <div class="timeline-toolbar">
+          <button id="tlPlay" class="primary">Play</button>
+          <button id="tlBack5">-5s</button>
+          <button id="tlForward5">+5s</button>
+          <button id="prevLine">이전 줄</button>
+          <button id="nextLine">다음 줄</button>
+          <button id="showSelected" class="ghost">선택 줄 보기</button>
+          <label class="check"><input id="autoFollow" type="checkbox" /> 재생 중 현재 줄 따라가기</label>
+          <span id="timelineClock" class="timeline-clock">00:00.000</span>
+        </div>
+
+        <div class="selected-strip">
+          <small>선택 줄</small>
+          <strong id="selectedInfo">선택된 줄 없음</strong>
+        </div>
+
+        <div class="lyrics-table-wrap">
+          <div class="lyrics-table-head">
+            <span>#</span><span>재생</span><span>시작</span><span>끝</span><span>가사</span><span>작업</span>
+          </div>
+          <div id="lyricsList" class="lyrics-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="export-bar panel">
+      <div>
+        <h2>4. 내보내기</h2>
+        <p class="hint">SRT는 시작·끝 시간이 필요하고, LRC는 시작시간만 사용한다.</p>
+      </div>
+      <div class="row compact export-actions">
+        <button id="generate">미리보기 생성</button>
+        <button id="downloadSrt" class="success">SRT 다운로드</button>
+        <button id="downloadLrc" class="purple">LRC 다운로드</button>
+        <button id="downloadTxt">TXT 다운로드</button>
+      </div>
+    </footer>
+
+    <section class="panel preview-panel">
+      <textarea id="output" placeholder="생성 결과가 여기에 표시됩니다."></textarea>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
